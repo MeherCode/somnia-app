@@ -111,3 +111,4 @@ i.paid{background:var(--moon)}i.due{background:var(--hot)}i.up{background:var(--
 .bar1:first-child .col b{align-self:flex-start}
 .new{background:var(--panel);border-radius:20px;padding:20px}.new>h2{margin-bottom:2px}.new .none{margin:14px 0 0}.new .rows>li:last-child{border-bottom:0}
 .mail a{display:grid;gap:3px;padding:12px 0;color:inherit;text-decoration:none;overflow-wrap:anywhere}.mail a:hover strong{text-decoration:underline}.mail small{color:var(--soft);font-size:14px}.tag.hot{background:var(--hot);color:#0b2028}
+.ask p{margin:0 0 12px;line-height:1.45}.ask h3+p{margin-top:-8px}.ask a{color:inherit}.change{margin:12px 0 0}

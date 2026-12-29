@@ -77,6 +77,17 @@ function toMail(body) {
   } catch { return null; }
 }
 
+// Changes waiting for the owner's OK, listed by a workflow in the private repository.
+function toApprovals(i) {
+  try {
+    const d = JSON.parse(i.body.match(/<!-- somnia:approvals (.*?) -->/)[1]);
+    return { box: i.number, cursor: d.cursor, recent: d.recent, items: d.items.filter(x => Number.isInteger(x.n) && /^[0-9a-f]{40}$/.test(x.sha)) };
+  } catch { return null; }
+}
+// Names the exact version on screen, so nothing newer can slip in under this answer.
+export const answerChange = (box, k, { n, sha }, why = '') =>
+  push({ type: 'comment', number: box, text: oneLine(`/${k} ${n} ${sha} ${why}`), effect: { k, pr: n, sha } });
+
 // When this device last had the app open. Coming back within half an hour counts as the same visit.
 export function visit() {
   const now = Date.now(), v = load('visit', null);
@@ -94,7 +105,7 @@ function settled(op, issues) {
   if (!i) return false;
   if (op.type === 'create') return true;
   if (op.effect.k === 'promote') return names(i).includes('project');
-  return toProject(i).cursor >= op.commentId;
+  return (names(i).includes('approvals') ? toApprovals(i)?.cursor : toProject(i).cursor) >= op.commentId;
 }
 
 export const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -127,9 +138,10 @@ function apply(p, { effect: e, at }) {
 export function view() {
   const { issues = [], at = 0 } = load('cache', {}), ops = queue().filter(o => !settled(o, issues));
   const projects = [], inbox = [];
-  let mail = null;
+  let mail = null, approvals = null;
   for (const i of issues) {
     const n = names(i);
+    if (n.includes('approvals')) { approvals = toApprovals(i) || approvals; continue; }
     if (n.includes('email')) { mail = toMail(i.body) || mail; continue; }
     if (n.includes('project') || ops.some(o => o.effect?.k === 'promote' && o.number === i.number)) projects.push(toProject(i));
     else if (n.includes('idea-inbox') && i.state === 'open') inbox.push({ id: String(i.number), name: i.title });
@@ -139,18 +151,21 @@ export function view() {
       const id = o.number ? String(o.number) : o.id;
       if (o.issue.labels.includes('project')) projects.push({ ...toProject({ ...o.issue, number: id, state: 'open', html_url: '' }), id });
       else inbox.push({ id, name: o.issue.title });
+    } else if (o.effect?.sha) {
+      // Answered here, so stop asking while the answer is on its way.
+      if (approvals) approvals.items = approvals.items.map(i => i.n === o.effect.pr && i.sha === o.effect.sha ? { ...i, state: o.effect.k === 'approve' ? 'merging' : 'declined' } : i);
     } else if (o.type === 'comment' && o.effect.k !== 'promote') {
       const p = projects.find(x => x.id === String(o.number ?? o.target));
       if (p) apply(p, o);
     }
   }
-  return { projects, inbox, mail, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
+  return { projects, inbox, mail, approvals, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
 }
 
 export async function refresh() {
   const { repo } = settings();
   const issues = (await pages(`/repos/${repo}/issues?state=all&sort=created&direction=asc`))
-    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email')).map(slim);
+    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email' || n === 'approvals')).map(slim);
   if (!settings()) return;
   save('cache', { issues, at: Date.now() });
   setQueue(queue().filter(o => !settled(o, issues)));

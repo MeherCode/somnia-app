@@ -101,14 +101,22 @@ const fresh = at => new Date(at) > since;
 function email(m) {
   if (!m) return '';
   const old = Date.now() - new Date(m.checked) > 13 * 36e5 ? `<p class="soft small">Email hasn’t been checked since ${stamp(m.checked)}. The script or its key may have stopped.</p>` : '';
-  const link = x => esc(`https://mail.google.com/mail/?authuser=${encodeURIComponent(m.me)}#all/${x.id}`);
-  return `<h3 class="sub">${m.items.length ? `${m.items.length} ${m.items.length > 1 ? 'emails need' : 'email needs'} your attention` : 'No emails need your attention'}</h3>${old}${m.items.length ? `<ul class="rows">${m.items.map(x => `<li class="mail"><a href="${link(x)}" target="_blank" rel="noopener noreferrer"><span><strong>${esc(x.name)}</strong><span class="tag ${x.kind === 'reply' || x.kind === 'bounce' ? 'hot' : ''}">${MAIL[x.kind] || 'Email'}</span></span>${x.subject ? `<span>${esc(x.subject)}</span>` : ''}<small>${esc(x.domain)}, ${stamp(x.at)}${fresh(x.at) ? ', new' : ''}</small></a></li>`).join('')}</ul>` : ''}`;
+  // On an iPhone, web links to Gmail never open its app, so use the app's own link. It wants the id as a decimal number.
+  const link = x => iphone ? `href="${esc(`googlegmail://conversation/?conversationID=thread-f:${BigInt('0x' + x.id)}&account=${encodeURIComponent(m.me)}`)}"`
+    : `href="${esc(`https://mail.google.com/mail/?authuser=${encodeURIComponent(m.me)}#all/${x.id}`)}" target="_blank" rel="noopener noreferrer"`;
+  return `<h3 class="sub">${m.items.length ? `${m.items.length} ${m.items.length > 1 ? 'emails need' : 'email needs'} your attention` : 'No emails need your attention'}</h3>${old}${m.items.length ? `<ul class="rows">${m.items.map(x => `<li class="mail"><a ${link(x)}><span><strong>${esc(x.name)}</strong><span class="tag ${x.kind === 'reply' || x.kind === 'bounce' ? 'hot' : ''}">${MAIL[x.kind] || 'Email'}</span></span>${x.subject ? `<span>${esc(x.subject)}</span>` : ''}<small>${esc(x.domain)}, ${stamp(x.at)}${fresh(x.at) ? ', new' : ''}</small></a></li>`).join('')}</ul>` : ''}`;
 }
 const newWork = items => items.flatMap(p => [...p.updates, ...p.traction.map(t => ({ ...t, t: 'Sign of demand: ' + t.t }))].filter(e => fresh(e.at)).map(e => ({ ...e, p }))).sort((a, b) => new Date(b.at) - new Date(a.at));
 const workRow = e => `<li class="plain"><button class="from-p" data-a="open" data-p="${esc(e.p.id)}">${esc(e.p.name)}</button><div>${inline(e.t)}</div><small>${day(e.at)}</small></li>`;
+const changeCard = c => `<div class="ask"><p class="from">Ready to go ahead</p><h3>${esc(c.title)}</h3>${c.text ? `<p>${esc(c.text)}</p>` : ''}<p class="small">${c.files} ${c.files === 1 ? 'file' : 'files'} in SOMNIA. Tests passed. ${/^https:\/\/claude\.ai\//.test(c.chat) ? `<a href="${esc(c.chat)}" target="_blank" rel="noopener noreferrer">Open the chat about it</a>` : ''}</p><div class="opts"><button class="btn" data-a="approve" data-n="${c.n}" data-s="${c.sha}">Approve</button><button class="btn other" data-a="decline" data-n="${c.n}" data-s="${c.sha}">Not yet</button></div></div>`;
+const CHANGE = { merging: 'Approved. Going ahead now.', approved: 'Approved. Claude is finishing it.', declined: 'You said not yet. Claude has your answer.', testing: 'Being tested. You’ll be asked when it’s ready.' };
+const changeNote = c => `<p class="soft small change"><strong>${esc(c.title)}</strong> ${esc(CHANGE[c.state] || c.why)}</p>`;
+const RESULT = { merged: 'Done', approved: 'Approved', declined: 'Not yet', failed: 'Didn’t go ahead' };
 function whatsNew(v, items) {
+  const results = (v.approvals?.recent || []).filter(r => fresh(r.at));
   const work = newWork(items), soon = items.flatMap(p => p.costs.flatMap(c => c.up.filter(d => d <= plusDays(7)).map(d => ({ d, c })))).sort((a, b) => a.d < b.d ? -1 : 1);
   return `<section class="new"><h2>What’s new</h2><p class="soft small">Since ${stamp(since)}</p>${email(v.mail)}
+${results.length ? `<h3 class="sub">Your approvals</h3><ul class="rows">${results.map(r => `<li class="plain"><strong>${RESULT[r.result] || ''}: ${esc(r.title)}</strong><small>${esc(r.why ? r.why + ' ' : '')}${day(r.at)}</small></li>`).join('')}</ul>` : ''}
 ${work.length ? `<h3 class="sub">Work done</h3><ul class="rows">${work.slice(0, 5).map(workRow).join('')}</ul>${work.length > 5 ? `<p class="soft small">${work.length - 5} more on the project pages.</p>` : ''}` : '<p class="none">No new project updates.</p>'}
 ${soon.length ? `<h3 class="sub">Charges in the next 7 days</h3><ul class="rows">${soon.map(({ d, c }) => `<li class="row"><span>${esc(c.name)}<span class="soft small"> ${dated(d)}</span></span><b>${cash(c.n)}</b></li>`).join('')}</ul>` : ''}</section>`;
 }
@@ -119,10 +127,11 @@ function home(v) {
   const week = items.map(weekHours), total = week.reduce((a, b) => a + b, 0), n = items.length;
   const feed = items.flatMap(p => [...p.updates, ...p.decisions.map(d => ({ ...d, t: 'Decided: ' + d.t }))].map(e => ({ ...e, p })))
     .filter(e => !newWork(items).slice(0, 5).some(w => w.at === e.at && w.t === e.t)).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
-  const asks = live.flatMap(p => p.asks.map(a => askCard(p, a, true))).join('') + items.map(p => dues(p, true)).join(''), costs = items.flatMap(p => p.costs);
+  const changes = v.approvals?.items || [];
+  const asks = changes.filter(c => c.state === 'ready').map(changeCard).join('') + live.flatMap(p => p.asks.map(a => askCard(p, a, true))).join('') + items.map(p => dues(p, true)).join(''), costs = items.flatMap(p => p.costs);
   return `<header class="sky">${stars}<div class="wrap"><div class="bar"><h1>SOMNIA</h1><button class="btn" data-a="new">Add project</button><button class="btn go" data-a="idea">Save an idea</button></div>
 <nav class="moons" aria-label="Projects">${items.map((p, i) => `<button data-a="open" data-p="${esc(p.id)}" style="--y:${Math.round((n > 1 ? (2 * i / (n - 1) - 1) ** 2 : 0) * 26)}px">${moon(p.status)}<span><b>${esc(p.name)}</b><small>${cap(p.status)}</small>${p.asks.length && p.status !== 'stopped' ? '<small class="flag">Needs you</small>' : ''}</span></button>`).join('') || '<p>Add your first project to put a moon in the sky.</p>'}</nav></div></header>
-<main class="wrap">${freshness}${banner(v)}${items.map(p => alertCard(p, true)).join('')}<div class="cols"><div class="stack">${whatsNew(v, items)}<section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}</section>
+<main class="wrap">${freshness}${banner(v)}${items.map(p => alertCard(p, true)).join('')}<div class="cols"><div class="stack">${whatsNew(v, items)}<section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}${changes.filter(c => c.state !== 'ready').map(changeNote).join('')}</section>
 <section><h2>Next steps</h2><ul class="rows">${live.map(p => `<li><button class="row" data-a="open" data-p="${esc(p.id)}">${moon(p.status)}<span><strong>${esc(p.next || 'Set a next step')}</strong><span class="soft small">${esc(p.name)}</span></span></button></li>`).join('')}</ul></section>
 ${feed.length ? `<section><h2>Recent activity</h2><ul class="rows">${feed.map(workRow).join('')}</ul></section>` : ''}</div>
 <div class="stack"><section><h2>This week</h2><p><span class="big">${hrs(total)}</span> <span class="soft">since Monday</span></p>${total > 0 ? `<div class="track">${items.map((p, i) => week[i] > 0 ? `<i style="width:${week[i] / Math.max(15, total) * 100}%;background:${COLORS[i % 6]}"></i>` : '').join('')}</div><ul class="key">${items.map((p, i) => week[i] ? `<li><i style="background:${COLORS[i % 6]}"></i>${esc(p.name)}<b>${hrs(week[i])}</b></li>` : '').join('')}</ul>` : ''}</section>
@@ -220,6 +229,11 @@ const amountField = (n = '') => `<label>Amount in dollars<input id="f-n" type="n
 const amountOf = () => Math.round(+val('f-n') * 100) / 100;
 const nameOf = t => { const s = store.oneLine(t); return s.length > 80 ? s.slice(0, 78).replace(/\s\S*$/, '') + '…' : s; };
 
+function change(b, k, why) {
+  const { approvals: a } = store.view(), c = a?.items.find(x => x.n == b.dataset.n && x.sha === b.dataset.s && x.state === 'ready');
+  if (!c) { toast('That changed a moment ago. Look at the new version.'); return draw(); }
+  saved(k === 'approve' ? `Approved: ${c.title}` : 'Saved. Claude will see it', store.answerChange(a.box, k, c, why));
+}
 const actions = {
   home() { go('#home'); },
   open(b) { go('#project-' + b.dataset.p); },
@@ -237,6 +251,8 @@ const actions = {
   out() { const n = store.view().waiting; ask('Sign out on this device?', `<p>This removes the key and the saved copy from this device${n ? `, along with ${n} unsent ${n > 1 ? 'changes' : 'change'}` : ''}. Your projects stay on GitHub.</p>`, 'Sign out', () => { store.signOut(); problem = ''; history.replaceState(null, '', '#home'); draw(); }); },
   answer(b, p) { const a = p.asks.find(x => x.n == b.dataset.n), o = a.o[b.dataset.j]; saved('Decision saved: ' + o, store.command(p.id, { k: 'decide', q: a.n, t: o })); },
   other(b, p) { const a = p.asks.find(x => x.n == b.dataset.n); ask(a.q, area('Your answer'), 'Save decision', () => saved('Decision saved', store.command(p.id, { k: 'decide', q: a.n, t: store.oneLine(val('f-text')) }))); },
+  approve(b) { change(b, 'approve'); },
+  decline(b) { ask('What should change?', `<label>Tell Claude, if you like<textarea id="f-text" maxlength="500"></textarea></label>`, 'Not yet', () => change(b, 'decline', store.oneLine(val('f-text')))); },
   paid(b, p) { const c = p.costs.find(x => x.name === b.dataset.n); if (c?.due.length) saved(`${cash(c.n)} recorded for ${c.name}`, store.command(p.id, { k: 'paid', name: c.name, n: c.n, date: c.due[0] })); },
   paidOther(b, p) {
     const c = p.costs.find(x => x.name === b.dataset.n);
