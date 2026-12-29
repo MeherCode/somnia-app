@@ -1,5 +1,5 @@
 // Keeps the app's own files for offline use. Calls to GitHub are never stored here.
-const CACHE = 'somnia-2';
+const CACHE = 'somnia-4';
 const FILES = ['./', 'app.css', 'app.js', 'store.js', 'manifest.webmanifest', 'fonts/outfit.woff2', 'fonts/figtree.woff2', 'icons/192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {

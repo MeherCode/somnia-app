@@ -64,6 +64,7 @@ export function toProject(i) {
   const label = names(i).find(n => n.startsWith('status: '))?.slice(8);
   return {
     id: String(i.number), name: i.title, url: i.html_url, sections: s, cursor: 0, asks: [], updates: [], decisions: [], ideas: [], log: [], hours: 0, spent: 0, earned: 0, warnings: 0,
+    costs: [], limit: null, traction: [], signal: ['none', ''], reach: null,
     ...d, status: i.state === 'closed' ? 'stopped' : STATUSES.includes(label) ? label : 'idea', next: s['Next step'] || '',
   };
 }
@@ -80,13 +81,30 @@ function settled(op, issues) {
   return toProject(i).cursor >= op.commentId;
 }
 
+export const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const same = (c, e) => c.name.toLowerCase() === e.name.toLowerCase();
+
 function apply(p, { effect: e, at }) {
   const when = new Date(at).toISOString();
   if (e.k === 'status') p.status = e.t;
   else if (e.k === 'next') p.next = e.t;
   else if (e.k === 'idea') p.ideas.unshift({ t: e.t, at: when });
   else if (e.k === 'decide') { p.asks = p.asks.filter(a => a.n !== e.q); p.decisions.unshift({ t: e.t, at: when }); }
-  else { p[e.k] += e.n; p.log.unshift({ k: e.k, n: e.n, t: e.t, at: when }); }
+  else if (e.k === 'traction') p.traction.unshift({ t: e.t, at: when });
+  else if (e.k === 'limit') { p.limit = { n: e.n, by: e.date || null, t: e.t }; p.signal = ['none', '']; p.reach = null; }
+  else if (e.k === 'cost') {
+    const old = p.costs.find(c => same(c, e)), now = today();
+    p.costs = p.costs.filter(c => c !== old);
+    p.costs.push({ name: e.name, n: e.n, low: e.n, every: e.every, shared: e.shared, when: e.when, note: '', paid: old?.paid || 0,
+      due: e.date && e.date <= now ? [e.date] : [], up: e.date > now ? [e.date] : [], state: e.when ? 'waiting' : !e.date ? 'unscheduled' : e.date <= now ? 'due' : 'upcoming' });
+  } else if (e.k === 'endcost') {
+    const c = p.costs.find(x => same(x, e));
+    if (c) Object.assign(c, { state: 'ended', due: [], up: [] });
+  } else if (e.k === 'paid') {
+    const c = p.costs.find(x => same(x, e));
+    p.spent += e.n; p.log.unshift({ k: 'spent', n: e.n, t: e.name, at: new Date(e.date + 'T12:00').toISOString() });
+    if (c) { c.paid += e.n; if (c.due.length) c.due.shift(); else c.up.shift(); c.state = c.due.length ? 'due' : c.every === 'once' ? 'paid' : 'upcoming'; }
+  } else { p[e.k] += e.n; p.log.unshift({ k: e.k, n: e.n, t: e.t, at: when }); }
 }
 
 // What the screen shows: the last copy from GitHub plus changes still on their way.
@@ -126,9 +144,16 @@ export const resolve = id => String(load('numbers', {})[id] ?? id);
 const uid = () => crypto.randomUUID();
 const push = op => { setQueue([...queue(), { id: uid(), at: Date.now(), sendAt: Date.now() + UNDO_MS, state: 'waiting', ...op }]); return queue().at(-1).id; };
 
+const field = s => oneLine(String(s).replace(/\|/g, '/'));
+function moneyText({ k, name, n, every, date, shared, when, t }) {
+  const parts = k === 'cost' ? [field(name), `$${n} ${every}`, date && `from ${date}`, when && `when ${field(when)}`, shared && 'shared']
+    : k === 'paid' ? [field(name), `$${n}`, date] : k === 'endcost' ? [field(name)] : [`$${n}`, date && `by ${date}`, t && field(t)];
+  return `/${k} ${parts.filter(Boolean).join(' | ')}`;
+}
+
 export function command(project, effect) {
   const { k, t = '', n, q } = effect;
-  const text = k === 'promote' ? '/promote' : k === 'decide' ? (q ? `/decide Q${q} ${t}` : `/decided ${t}`) : n !== undefined ? `/${k} ${n} ${t}` : `/${k} ${t}`;
+  const text = ['cost', 'paid', 'endcost', 'limit'].includes(k) ? moneyText(effect) : k === 'promote' ? '/promote' : k === 'decide' ? (q ? `/decide Q${q} ${t}` : `/decided ${t}`) : n !== undefined ? `/${k} ${n} ${t}` : `/${k} ${t}`;
   // A project made moments ago has no number until GitHub answers.
   project = resolve(project);
   const ids = /^\d+$/.test(project) ? { number: +project } : { target: project };
