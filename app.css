@@ -78,3 +78,14 @@ a{color:var(--moon);text-underline-offset:3px}
 .setup{max-width:620px;padding-block:20px 80px}.setup>h1{font-size:clamp(34px,7vw,52px);margin:12px 0}
 .setup ol{padding-inline-start:22px;display:grid;gap:12px;margin:24px 0}.setup form{display:grid;gap:16px}
 .err{color:#ffc2b3;font-weight:600}
+.switch{position:sticky;top:0;z-index:4;background:var(--sky);padding-top:env(safe-area-inset-top);box-shadow:0 1px 0 var(--edge)}
+.switch~.sky{padding-top:12px}.switch .wrap{display:flex;align-items:center;gap:12px;padding-block:10px}
+.back{flex:none;display:flex;align-items:center;gap:9px}.back svg{width:9px}
+.chips{display:flex;gap:4px;overflow-x:auto;flex:1;scrollbar-width:none;position:relative}
+.chips button{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 14px 4px 8px;border-radius:22px;font-size:15px;font-weight:600;color:var(--soft)}
+.chips svg{width:28px;flex:none}.chips span{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips button:hover{background:var(--dark);color:var(--ink)}.chips [aria-current]{background:var(--edge);color:var(--ink)}
+.chips button:focus-visible{outline-offset:-3px}
+.fresh{display:flex;align-items:center;gap:14px;margin:-14px 0 10px}
+.from-p{font-size:14px;font-weight:600;color:var(--soft);text-align:start;min-height:32px}.from-p:hover{text-decoration:underline}
+@media(max-width:560px){.chips span{max-width:130px}.back{padding-inline:14px}}

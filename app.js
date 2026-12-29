@@ -25,7 +25,7 @@ const stars = `<svg class="stars" viewBox="0 0 1000 400" preserveAspectRatio="xM
 <svg class="hills" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#1f5a67" d="M0,70C150,10 270,30 400,62S680,96 820,48S1080,14 1200,56V120H0Z"/><path fill="#164552" d="M0,92C200,40 330,72 520,90S860,60 980,72S1130,96 1200,74V120H0Z"/><path fill="#0b2028" d="M0,108C220,84 420,116 640,104S1020,88 1200,106V120H0Z"/></svg>`;
 
 const askCard = (p, a, from) => `<div class="ask">${from ? `<p class="from">${esc(p.name)}</p>` : ''}<h3>${esc(a.q)}</h3><div class="opts">${a.o.map((o, j) => `<button class="btn" data-a="answer" data-p="${esc(p.id)}" data-n="${+a.n}" data-j="${j}">${esc(o)}</button>`).join('')}<button class="btn other" data-a="other" data-p="${esc(p.id)}" data-n="${+a.n}">${a.o.length ? 'Something else' : 'Answer'}</button></div></div>`;
-const list = a => `<ul class="rows">${a.map(e => `<li class="plain">${esc(e.t)}<small>${day(e.at)}</small></li>`).join('')}</ul>`;
+const list = a => `<ul class="rows">${a.map(e => `<li class="plain">${inline(e.t)}<small>${day(e.at)}</small></li>`).join('')}</ul>`;
 const inline = s => esc(s).replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>').replace(/^_(.+)_$/, '<em>$1</em>');
 function markdown(text) {
   return text.split(/\n{2,}/).map(block => {
@@ -41,26 +41,35 @@ function banner(v) {
   return '';
 }
 
+// Stays in view on a project page: the way back, and one tap to any other project.
+const order = v => [...v.projects].sort((a, b) => (a.status === 'stopped') - (b.status === 'stopped'));
+const switcher = (p, v) => `<nav class="switch" aria-label="Projects"><div class="wrap"><button class="btn go back" data-a="home"><svg viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2 2 8l6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>All projects</button><div class="chips">${order(v).map(x => `<button data-a="open" data-p="${esc(x.id)}" ${x.id === p.id ? 'aria-current="page"' : ''}>${moon(x.status)}<span>${esc(x.name)}</span></button>`).join('')}</div></div></nav>`;
+const freshness = '<p class="fresh soft small"><span class="at"></span><button class="linky" data-a="sync">Refresh now</button></p>';
+
 function home(v) {
-  const items = [...v.projects].sort((a, b) => (a.status === 'stopped') - (b.status === 'stopped'));
+  const items = order(v);
   const live = items.filter(p => p.status !== 'stopped'), sum = k => items.reduce((a, p) => a + p[k], 0);
   const week = items.map(weekHours), total = week.reduce((a, b) => a + b, 0), n = items.length;
+  const feed = items.flatMap(p => [...p.updates, ...p.decisions.map(d => ({ ...d, t: 'Decided: ' + d.t }))].map(e => ({ ...e, p })))
+    .sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
   const asks = live.flatMap(p => p.asks.map(a => askCard(p, a, true))).join('');
   return `<header class="sky">${stars}<div class="wrap"><div class="bar"><h1>SOMNIA</h1><button class="btn" data-a="new">Add project</button><button class="btn go" data-a="idea">Save an idea</button></div>
 <nav class="moons" aria-label="Projects">${items.map((p, i) => `<button data-a="open" data-p="${esc(p.id)}" style="--y:${Math.round((n > 1 ? (2 * i / (n - 1) - 1) ** 2 : 0) * 26)}px">${moon(p.status)}<span><b>${esc(p.name)}</b><small>${cap(p.status)}</small>${p.asks.length && p.status !== 'stopped' ? '<small class="flag">Needs you</small>' : ''}</span></button>`).join('') || '<p>Add your first project to put a moon in the sky.</p>'}</nav></div></header>
-<main class="wrap">${banner(v)}<div class="cols"><div class="stack"><section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}</section>
-<section><h2>Next steps</h2><ul class="rows">${live.map(p => `<li><button class="row" data-a="open" data-p="${esc(p.id)}">${moon(p.status)}<span><strong>${esc(p.next || 'Set a next step')}</strong><span class="soft small">${esc(p.name)}</span></span></button></li>`).join('')}</ul></section></div>
+<main class="wrap">${freshness}${banner(v)}<div class="cols"><div class="stack"><section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}</section>
+<section><h2>Next steps</h2><ul class="rows">${live.map(p => `<li><button class="row" data-a="open" data-p="${esc(p.id)}">${moon(p.status)}<span><strong>${esc(p.next || 'Set a next step')}</strong><span class="soft small">${esc(p.name)}</span></span></button></li>`).join('')}</ul></section>
+${feed.length ? `<section><h2>Latest work</h2><ul class="rows">${feed.map(e => `<li class="plain"><button class="from-p" data-a="open" data-p="${esc(e.p.id)}">${esc(e.p.name)}</button><div>${inline(e.t)}</div><small>${day(e.at)}</small></li>`).join('')}</ul></section>` : ''}</div>
 <div class="stack"><section><h2>This week</h2><p><span class="big">${hrs(total)}</span> <span class="soft">since Monday</span></p>${total > 0 ? `<div class="track">${items.map((p, i) => week[i] > 0 ? `<i style="width:${week[i] / Math.max(15, total) * 100}%;background:${COLORS[i % 6]}"></i>` : '').join('')}</div><ul class="key">${items.map((p, i) => week[i] ? `<li><i style="background:${COLORS[i % 6]}"></i>${esc(p.name)}<b>${hrs(week[i])}</b></li>` : '').join('')}</ul>` : ''}</section>
 <section><h2>Money so far</h2><div class="nums"><p>${cash(sum('earned'))}<small>Earned</small></p><p>${cash(sum('spent'))}<small>Spent</small></p><p>${cash(sum('earned') - sum('spent'))}<small>Net</small></p></div></section>
 <section><h2>Saved ideas</h2><ul class="rows">${v.inbox.map(i => `<li class="row"><span>${esc(i.name)}</span>${/^\d+$/.test(i.id) ? `<button class="btn" data-a="promote" data-p="${esc(i.id)}">Start</button>` : ''}</li>`).join('') || '<li class="plain soft">Ideas you save land here.</li>'}</ul></section></div></div>
-<div class="note foot soft small"><span>${v.waiting ? 'Saving your changes' : v.at ? 'Updated ' + new Date(v.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'Loading'}</span><button class="linky" data-a="sync">Refresh</button>${installer ? '<button class="linky" data-a="install">Install on this computer</button>' : ''}<button class="linky" data-a="out">Sign out on this device</button></div></main>`;
+<div class="note foot soft small">${installer ? '<button class="linky" data-a="install">Install on this computer</button>' : ''}<button class="linky" data-a="out">Sign out on this device</button></div></main>`;
 }
 
 function detail(p, v) {
   const id = esc(p.id), more = Object.entries(p.sections).filter(([k]) => k !== 'Goal' && k !== 'Next step');
-  return `<header class="sky">${stars}<div class="wrap"><div class="bar"><button class="btn" data-a="home" style="margin-inline-end:auto">Back to all</button></div><div class="head">${moon(p.status)}<div><h2 id="pt" tabindex="-1">${esc(p.name)}</h2><p>${esc(p.sections.Goal || p.sections['Your idea'] || '')}</p></div></div></div></header>
-<main class="wrap">${banner(v)}<div class="cols"><div class="stack">${p.asks.length ? `<section><h2>Waiting on you</h2>${p.asks.map(a => askCard(p, a)).join('')}</section>` : ''}
+  return `${switcher(p, v)}<header class="sky">${stars}<div class="wrap"><div class="head">${moon(p.status)}<div><h2 id="pt" tabindex="-1">${esc(p.name)}</h2><p>${esc(p.sections.Goal || p.sections['Your idea'] || '')}</p></div></div></div></header>
+<main class="wrap">${freshness}${banner(v)}<div class="cols"><div class="stack">${p.asks.length ? `<section><h2>Waiting on you</h2>${p.asks.map(a => askCard(p, a)).join('')}</section>` : ''}
 <section class="next"><h2>Next step</h2><p>${esc(p.next || 'Nothing set yet')}</p><div class="acts"><button class="btn go" data-a="next" data-p="${id}">Change it</button><button class="btn" data-a="log" data-p="${id}">Log time or money</button></div></section>
+${p.updates.length ? `<section><h2>Work done</h2>${list(p.updates)}</section>` : ''}
 <section><h2>Decisions</h2>${p.decisions.length ? list(p.decisions) : '<p class="soft">None yet.</p>'}<button class="btn" style="margin-top:14px" data-a="decide" data-p="${id}">Record a decision</button></section>
 <section><h2>Ideas</h2>${p.ideas.length ? list(p.ideas) : '<p class="soft">None yet.</p>'}<button class="btn" style="margin-top:14px" data-a="idea" data-p="${id}">Add an idea</button></section></div>
 <div class="stack"><section><h2>Status</h2><div class="phase">${store.STATUSES.map(s => `<button data-a="status" data-p="${id}" data-s="${s}" aria-pressed="${p.status === s}">${moon(s)}${cap(s)}</button>`).join('')}</div></section>
@@ -80,15 +89,23 @@ ${iphone && !standalone ? '<p><strong>Install it first.</strong> In Safari, tap 
 <p class="small" style="margin-top:20px">The key is kept on this device and sent only to GitHub. You can delete it on GitHub at any time.</p></div></header>`;
 }
 
-let shown = '';
+let shown = '', lastChip;
 function draw() {
   if (!store.settings()) { if (shown !== 'setup') { $('#app').innerHTML = setup(); shown = 'setup'; } return; }
   const v = store.view(), id = decodeURIComponent(location.hash).match(/^#project-([\w-]+)$/)?.[1];
   const p = id && v.projects.find(x => x.id === store.resolve(id)), html = p ? detail(p, v) : home(v);
-  if (html === shown) return;
-  const scroll = $('.moons')?.scrollLeft;
-  $('#app').innerHTML = shown = html;
-  if (scroll && $('.moons')) $('.moons').scrollLeft = scroll;
+  if (html !== shown) {
+    const row = () => $('.moons') || $('.chips'), scroll = row()?.scrollLeft, on = document.activeElement?.dataset;
+    $('#app').innerHTML = shown = html;
+    if (scroll && row()) row().scrollLeft = scroll;
+    // A refresh must not take the keyboard focus away.
+    if (on?.a) [...document.querySelectorAll('#app [data-a]')].find(b => ['a', 'p', 'n', 'j', 's'].every(k => b.dataset[k] === on[k]))?.focus({ preventScroll: true });
+    const here = $('.chips [aria-current]');
+    if (here && here.dataset.p !== lastChip) { const c = $('.chips'); c.scrollLeft = here.offsetLeft - c.offsetLeft - (c.clientWidth - here.offsetWidth) / 2; }
+    lastChip = here?.dataset.p;
+  }
+  // Kept out of the page text above, so a refresh with no news redraws nothing.
+  $('.at').textContent = v.waiting ? 'Saving your changes' : v.at ? 'Updated ' + new Date(v.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'Loading';
 }
 function go(hash) { history.pushState(null, '', hash); draw(); scrollTo(0, 0); $('#pt')?.focus({ preventScroll: true }); }
 
@@ -113,7 +130,7 @@ function schedule() {
   // After a save, look again soon: GitHub takes under a minute to update the totals.
   const soon = store.unsettled() && polls < 6;
   polls = soon ? polls + 1 : 0;
-  pollTimer = setTimeout(() => document.hidden ? 0 : sync(), soon ? 15000 : 180000);
+  pollTimer = setTimeout(() => document.hidden ? 0 : sync(), soon ? 15000 : 60000);
 }
 function saved(message, id) { undoId = id; polls = 0; draw(); toast(message, true); schedule(); }
 function toast(message, undoable) {
@@ -195,4 +212,12 @@ document.addEventListener('visibilitychange', () => document.hidden ? store.flus
 
 draw();
 sync();
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+// A new version of the app loads by itself, but never under a half-filled form.
+const workers = navigator.serviceWorker;
+if (workers) {
+  let stale = false;
+  const reload = () => { if (stale && !$('#dlg').open && !$('#signin')) location.reload(); };
+  if (workers.controller) workers.addEventListener('controllerchange', () => { stale = true; reload(); });
+  $('#dlg').addEventListener('close', () => setTimeout(reload, 500));
+  workers.register('sw.js').then(r => setInterval(() => r.update().catch(() => {}), 36e5)).catch(() => {});
+}
