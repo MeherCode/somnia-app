@@ -14,7 +14,7 @@ const dated = d => new Date(d + 'T12:00').toLocaleDateString(undefined, { month:
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const iphone = /iPhone|iPad/.test(navigator.userAgent);
 
-let problem = '', installer = null, undoId = null, toastTimer, sendTimer, pollTimer, done;
+let since = 0, problem = '', installer = null, undoId = null, toastTimer, sendTimer, pollTimer, done;
 
 // ---- drawing ----
 function moon(status) {
@@ -94,18 +94,37 @@ function costsPage(v) {
 ${waiting.length ? `<section><h2>Not scheduled</h2><ul class="rows">${waiting.map(({ c, p }) => `<li class="plain"><strong>${esc(c.name)}</strong><small>${price(c)}, ${esc(p.name)}</small><small>${esc(costState(c))}</small></li>`).join('')}</ul></section>` : ''}</div></div></main>`;
 }
 
+// ---- what's new ----
+const MAIL = { reply: 'Reply', bounce: 'Not delivered', person: 'New message', form: 'Website message', account: 'Account' };
+const stamp = at => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const fresh = at => new Date(at) > since;
+function email(m) {
+  if (!m) return '';
+  const old = Date.now() - new Date(m.checked) > 13 * 36e5 ? `<p class="soft small">Email hasn’t been checked since ${stamp(m.checked)}. The script or its key may have stopped.</p>` : '';
+  const link = x => esc(`https://mail.google.com/mail/?authuser=${encodeURIComponent(m.me)}#all/${x.id}`);
+  return `<h3 class="sub">${m.items.length ? `${m.items.length} ${m.items.length > 1 ? 'emails need' : 'email needs'} your attention` : 'No emails need your attention'}</h3>${old}${m.items.length ? `<ul class="rows">${m.items.map(x => `<li class="mail"><a href="${link(x)}" target="_blank" rel="noopener noreferrer"><span><strong>${esc(x.name)}</strong><span class="tag ${x.kind === 'reply' || x.kind === 'bounce' ? 'hot' : ''}">${MAIL[x.kind] || 'Email'}</span></span>${x.subject ? `<span>${esc(x.subject)}</span>` : ''}<small>${esc(x.domain)}, ${stamp(x.at)}${fresh(x.at) ? ', new' : ''}</small></a></li>`).join('')}</ul>` : ''}`;
+}
+const newWork = items => items.flatMap(p => [...p.updates, ...p.traction.map(t => ({ ...t, t: 'Sign of demand: ' + t.t }))].filter(e => fresh(e.at)).map(e => ({ ...e, p }))).sort((a, b) => new Date(b.at) - new Date(a.at));
+const workRow = e => `<li class="plain"><button class="from-p" data-a="open" data-p="${esc(e.p.id)}">${esc(e.p.name)}</button><div>${inline(e.t)}</div><small>${day(e.at)}</small></li>`;
+function whatsNew(v, items) {
+  const work = newWork(items), soon = items.flatMap(p => p.costs.flatMap(c => c.up.filter(d => d <= plusDays(7)).map(d => ({ d, c })))).sort((a, b) => a.d < b.d ? -1 : 1);
+  return `<section class="new"><h2>What’s new</h2><p class="soft small">Since ${stamp(since)}</p>${email(v.mail)}
+${work.length ? `<h3 class="sub">Work done</h3><ul class="rows">${work.slice(0, 5).map(workRow).join('')}</ul>${work.length > 5 ? `<p class="soft small">${work.length - 5} more on the project pages.</p>` : ''}` : '<p class="none">No new project updates.</p>'}
+${soon.length ? `<h3 class="sub">Charges in the next 7 days</h3><ul class="rows">${soon.map(({ d, c }) => `<li class="row"><span>${esc(c.name)}<span class="soft small"> ${dated(d)}</span></span><b>${cash(c.n)}</b></li>`).join('')}</ul>` : ''}</section>`;
+}
+
 function home(v) {
   const items = order(v);
   const live = items.filter(p => p.status !== 'stopped'), sum = k => items.reduce((a, p) => a + p[k], 0);
   const week = items.map(weekHours), total = week.reduce((a, b) => a + b, 0), n = items.length;
   const feed = items.flatMap(p => [...p.updates, ...p.decisions.map(d => ({ ...d, t: 'Decided: ' + d.t }))].map(e => ({ ...e, p })))
-    .sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
+    .filter(e => !newWork(items).slice(0, 5).some(w => w.at === e.at && w.t === e.t)).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
   const asks = live.flatMap(p => p.asks.map(a => askCard(p, a, true))).join('') + items.map(p => dues(p, true)).join(''), costs = items.flatMap(p => p.costs);
   return `<header class="sky">${stars}<div class="wrap"><div class="bar"><h1>SOMNIA</h1><button class="btn" data-a="new">Add project</button><button class="btn go" data-a="idea">Save an idea</button></div>
 <nav class="moons" aria-label="Projects">${items.map((p, i) => `<button data-a="open" data-p="${esc(p.id)}" style="--y:${Math.round((n > 1 ? (2 * i / (n - 1) - 1) ** 2 : 0) * 26)}px">${moon(p.status)}<span><b>${esc(p.name)}</b><small>${cap(p.status)}</small>${p.asks.length && p.status !== 'stopped' ? '<small class="flag">Needs you</small>' : ''}</span></button>`).join('') || '<p>Add your first project to put a moon in the sky.</p>'}</nav></div></header>
-<main class="wrap">${freshness}${banner(v)}${items.map(p => alertCard(p, true)).join('')}<div class="cols"><div class="stack"><section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}</section>
+<main class="wrap">${freshness}${banner(v)}${items.map(p => alertCard(p, true)).join('')}<div class="cols"><div class="stack">${whatsNew(v, items)}<section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}</section>
 <section><h2>Next steps</h2><ul class="rows">${live.map(p => `<li><button class="row" data-a="open" data-p="${esc(p.id)}">${moon(p.status)}<span><strong>${esc(p.next || 'Set a next step')}</strong><span class="soft small">${esc(p.name)}</span></span></button></li>`).join('')}</ul></section>
-${feed.length ? `<section><h2>Latest work</h2><ul class="rows">${feed.map(e => `<li class="plain"><button class="from-p" data-a="open" data-p="${esc(e.p.id)}">${esc(e.p.name)}</button><div>${inline(e.t)}</div><small>${day(e.at)}</small></li>`).join('')}</ul></section>` : ''}</div>
+${feed.length ? `<section><h2>Recent activity</h2><ul class="rows">${feed.map(workRow).join('')}</ul></section>` : ''}</div>
 <div class="stack"><section><h2>This week</h2><p><span class="big">${hrs(total)}</span> <span class="soft">since Monday</span></p>${total > 0 ? `<div class="track">${items.map((p, i) => week[i] > 0 ? `<i style="width:${week[i] / Math.max(15, total) * 100}%;background:${COLORS[i % 6]}"></i>` : '').join('')}</div><ul class="key">${items.map((p, i) => week[i] ? `<li><i style="background:${COLORS[i % 6]}"></i>${esc(p.name)}<b>${hrs(week[i])}</b></li>` : '').join('')}</ul>` : ''}</section>
 <section><h2>Money so far</h2><div class="nums"><p>${cash(sum('earned'))}<small>Earned</small></p><p>${cash(sum('spent'))}<small>Spent</small></p><p>${cash(sum('earned') - sum('spent'))}<small>Net</small></p></div>${costs.length ? `<p class="soft" style="margin-top:14px">${cash(within(costs, 30))} due in the next 30 days, and about ${cash(perMonth(costs))} a month.</p>` : ''}<button class="btn" style="margin-top:14px" data-a="costs">See all costs</button></section>
 <section><h2>Saved ideas</h2><ul class="rows">${v.inbox.map(i => `<li class="row"><span>${esc(i.name)}</span>${/^\d+$/.test(i.id) ? `<button class="btn" data-a="promote" data-p="${esc(i.id)}">Start</button>` : ''}</li>`).join('') || '<li class="plain soft">Ideas you save land here.</li>'}</ul></section></div></div>
@@ -164,6 +183,7 @@ async function sync(now = false) {
   try {
     await store.flush(now === true);
     await store.refresh();
+    if (!document.hidden) since = store.visit();
     problem = '';
   } catch (e) {
     problem = e.status === 401 ? 'key' : e.status === 403 || e.status === 404 ? 'access' : 'offline';
@@ -268,7 +288,7 @@ document.addEventListener('submit', async e => {
   if (e.target.id !== 'signin') { const fn = done; fn(); $('#dlg').close(); return; }
   const button = e.target.querySelector('button');
   button.disabled = true; $('#signerr').textContent = '';
-  try { await store.signIn(val('f-repo'), val('f-key')); navigator.storage?.persist?.(); draw(); schedule(); }
+  try { await store.signIn(val('f-repo'), val('f-key')); navigator.storage?.persist?.(); since = store.visit(); draw(); schedule(); }
   catch (error) { $('#signerr').textContent = error.message; button.disabled = false; }
 });
 addEventListener('popstate', draw);
@@ -277,8 +297,9 @@ addEventListener('online', () => sync());
 addEventListener('storage', draw);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; draw(); });
 // Leaving the app sends what is waiting; coming back checks for news.
-document.addEventListener('visibilitychange', () => document.hidden ? store.flush(true).then(draw, () => {}) : sync());
+document.addEventListener('visibilitychange', () => { if (store.settings()) since = store.visit(); if (document.hidden) store.flush(true).then(draw, () => {}); else sync(); });
 
+if (store.settings()) since = store.visit();
 draw();
 sync();
 // A new version of the app loads by itself, but never under a half-filled form.

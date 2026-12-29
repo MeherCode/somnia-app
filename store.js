@@ -69,6 +69,22 @@ export function toProject(i) {
   };
 }
 
+// The email summary, saved by a script in the owner's own mailbox account.
+function toMail(body) {
+  try {
+    const d = JSON.parse(body.match(/<!-- somnia:mail (.*?) -->/)[1]);
+    return { me: String(d.me), checked: d.checked, items: d.items.filter(m => /^[0-9a-f]+$/i.test(m.id)) };
+  } catch { return null; }
+}
+
+// When this device last had the app open. Coming back within half an hour counts as the same visit.
+export function visit() {
+  const now = Date.now(), v = load('visit', null);
+  const base = !v ? now - 2 * 864e5 : now - v.seen > 18e5 ? v.seen : v.base;
+  save('visit', { base, seen: now });
+  return base;
+}
+
 const slim = i => ({ number: i.number, title: i.title, body: i.body, state: i.state, html_url: i.html_url, labels: names(i) });
 
 function settled(op, issues) {
@@ -111,8 +127,10 @@ function apply(p, { effect: e, at }) {
 export function view() {
   const { issues = [], at = 0 } = load('cache', {}), ops = queue().filter(o => !settled(o, issues));
   const projects = [], inbox = [];
+  let mail = null;
   for (const i of issues) {
     const n = names(i);
+    if (n.includes('email')) { mail = toMail(i.body) || mail; continue; }
     if (n.includes('project') || ops.some(o => o.effect?.k === 'promote' && o.number === i.number)) projects.push(toProject(i));
     else if (n.includes('idea-inbox') && i.state === 'open') inbox.push({ id: String(i.number), name: i.title });
   }
@@ -126,13 +144,13 @@ export function view() {
       if (p) apply(p, o);
     }
   }
-  return { projects, inbox, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
+  return { projects, inbox, mail, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
 }
 
 export async function refresh() {
   const { repo } = settings();
   const issues = (await pages(`/repos/${repo}/issues?state=all&sort=created&direction=asc`))
-    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox')).map(slim);
+    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email')).map(slim);
   if (!settings()) return;
   save('cache', { issues, at: Date.now() });
   setQueue(queue().filter(o => !settled(o, issues)));
@@ -224,4 +242,4 @@ export async function signIn(repo, token) {
   await refresh();
 }
 export function newKey(token) { const s = settings(); return signIn(s.repo, token); }
-export function signOut() { for (const k of ['settings', 'cache', 'queue', 'numbers']) save(k, null); }
+export function signOut() { for (const k of ['settings', 'cache', 'queue', 'numbers', 'visit']) save(k, null); }

@@ -109,3 +109,5 @@ i.paid{background:var(--moon)}i.due{background:var(--hot)}i.up{background:var(--
 @media(max-width:560px){.nums.four{grid-template-columns:repeat(2,minmax(0,1fr))}.bar1 small{font-size:13px;writing-mode:vertical-rl;justify-self:center}.fresh{flex-wrap:wrap;gap:0 14px}}
 .costs-page .costs-link{display:none}#monthnote{margin-top:12px}#money .track~.small{margin-bottom:16px}
 .bar1:first-child .col b{align-self:flex-start}
+.new{background:var(--panel);border-radius:20px;padding:20px}.new>h2{margin-bottom:2px}.new .none{margin:14px 0 0}.new .rows>li:last-child{border-bottom:0}
+.mail a{display:grid;gap:3px;padding:12px 0;color:inherit;text-decoration:none;overflow-wrap:anywhere}.mail a:hover strong{text-decoration:underline}.mail small{color:var(--soft);font-size:14px}.tag.hot{background:var(--hot);color:#0b2028}
