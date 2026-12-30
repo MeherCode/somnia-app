@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import * as alerts from './alerts.js';
 import { mapPage, drawLines } from './map.js';
 
 const $ = s => document.querySelector(s);
@@ -15,7 +16,7 @@ const dated = d => new Date(d + 'T12:00').toLocaleDateString(undefined, { month:
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const iphone = /iPhone|iPad/.test(navigator.userAgent);
 
-let since = 0, problem = '', installer = null, undoId = null, toastTimer, sendTimer, pollTimer, done;
+let since = 0, problem = '', alertState = '', installer = null, undoId = null, toastTimer, sendTimer, pollTimer, done;
 
 // ---- drawing ----
 function moon(status) {
@@ -124,6 +125,21 @@ ${work.length ? `<h3 class="sub">Work done</h3><ul class="rows">${work.slice(0, 
 ${soon.length ? `<h3 class="sub">Charges in the next 7 days</h3><ul class="rows">${soon.map(({ d, c }) => `<li class="row"><span>${esc(c.name)}<span class="soft small"> ${dated(d)}</span></span><b>${cash(c.n)}</b></li>`).join('')}</ul>` : ''}</section>`;
 }
 
+// ---- phone alerts ----
+function alertsSection(v) {
+  if (!v.alerts || !alertState) return '';
+  const [words, button] = alertState === 'unsupported' ? [iphone && !standalone ? 'To get alerts on iPhone, add SOMNIA to your Home Screen and open it from there.' : 'This browser can’t show alerts.']
+    : alertState === 'blocked' ? ['Notifications are blocked for SOMNIA. Allow them in this device’s settings.']
+    : !v.alerts.key ? ['Get a ping for decisions, customer replies and charges coming due. There’s a short setup, done once.', ['alertSetup', 'Set up alerts']]
+    : alertState === 'on' ? ['On for this device: decisions, customer replies and charges due soon.', ['alertOff', 'Turn off']]
+    : ['Get a ping when a decision is waiting, a customer replies, or a charge is coming due.', ['alertOn', 'Turn on alerts']];
+  return `<section><h2>Alerts</h2><p class="soft">${words}</p>${button ? `<button class="btn" style="margin-top:14px" data-a="${button[0]}">${button[1]}</button>` : ''}</section>`;
+}
+async function checkAlertState() {
+  const found = store.settings() ? await alerts.state(store.view().alerts?.key).catch(() => 'unsupported') : '';
+  if (found !== alertState) { alertState = found; draw(); }
+}
+
 function home(v) {
   const items = order(v);
   const live = items.filter(p => p.status !== 'stopped'), sum = k => items.reduce((a, p) => a + p[k], 0);
@@ -139,7 +155,7 @@ function home(v) {
 ${feed.length ? `<section><h2>Recent activity</h2><ul class="rows">${feed.map(workRow).join('')}</ul></section>` : ''}</div>
 <div class="stack"><section><h2>This week</h2><p><span class="big">${hrs(total)}</span> <span class="soft">since Monday</span></p>${total > 0 ? `<div class="track">${items.map((p, i) => week[i] > 0 ? `<i style="width:${week[i] / Math.max(15, total) * 100}%;background:${COLORS[i % 6]}"></i>` : '').join('')}</div><ul class="key">${items.map((p, i) => week[i] ? `<li><i style="background:${COLORS[i % 6]}"></i>${esc(p.name)}<b>${hrs(week[i])}</b></li>` : '').join('')}</ul>` : ''}</section>
 <section><h2>Money so far</h2><div class="nums"><p>${cash(sum('earned'))}<small>Earned</small></p><p>${cash(sum('spent'))}<small>Spent</small></p><p>${cash(sum('earned') - sum('spent'))}<small>Net</small></p></div>${costs.length ? `<p class="soft" style="margin-top:14px">${cash(within(costs, 30))} due in the next 30 days, and about ${cash(perMonth(costs))} a month.</p>` : ''}<button class="btn" style="margin-top:14px" data-a="costs">See all costs</button></section>
-<section><h2>Saved ideas</h2><ul class="rows">${v.inbox.map(i => `<li class="row"><span>${esc(i.name)}</span>${/^\d+$/.test(i.id) ? `<button class="btn" data-a="promote" data-p="${esc(i.id)}">Start</button>` : ''}</li>`).join('') || '<li class="plain soft">Ideas you save land here.</li>'}</ul></section></div></div>
+<section><h2>Saved ideas</h2><ul class="rows">${v.inbox.map(i => `<li class="row"><span>${esc(i.name)}</span>${/^\d+$/.test(i.id) ? `<button class="btn" data-a="promote" data-p="${esc(i.id)}">Start</button>` : ''}</li>`).join('') || '<li class="plain soft">Ideas you save land here.</li>'}</ul></section>${alertsSection(v)}</div></div>
 <div class="note foot soft small">${installer ? '<button class="linky" data-a="install">Install on this computer</button>' : ''}<button class="linky" data-a="out">Sign out on this device</button></div></main>`;
 }
 
@@ -206,14 +222,15 @@ async function sync(now = false) {
   }
   draw();
   schedule();
+  checkAlertState();
 }
-let polls = 0;
+let polls = 0, waitingForKey = 0;
 function schedule() {
   clearTimeout(sendTimer); clearTimeout(pollTimer);
   const at = store.nextSend();
   if (at !== Infinity) sendTimer = setTimeout(sync, problem ? 30000 : Math.max(50, at - Date.now() + 50));
   // After a save, look again soon: GitHub takes under a minute to update the totals.
-  const soon = store.unsettled() && polls < 6;
+  const soon = (store.unsettled() || Date.now() < waitingForKey && !store.view().alerts?.key) && polls < 12;
   polls = soon ? polls + 1 : 0;
   pollTimer = setTimeout(() => document.hidden ? 0 : sync(), soon ? 15000 : 60000);
 }
@@ -261,7 +278,7 @@ const actions = {
   key() { ask('Use a new key', `<p>Make one with <a href="${KEY_URL}" target="_blank" rel="noopener noreferrer">this GitHub page</a>, and pick SOMNIA under Only select repositories.</p><label>Key<input id="f-key" type="password" autocomplete="off" required></label>`, 'Save key', async () => {
     try { await store.newKey(val('f-key')); problem = ''; sync(true); } catch (e) { toast(e.message); }
   }); },
-  out() { const n = store.view().waiting; ask('Sign out on this device?', `<p>This removes the key and the saved copy from this device${n ? `, along with ${n} unsent ${n > 1 ? 'changes' : 'change'}` : ''}. Your projects stay on GitHub.</p>`, 'Sign out', () => { store.signOut(); problem = ''; history.replaceState(null, '', '#home'); draw(); }); },
+  out() { const n = store.view().waiting; ask('Sign out on this device?', `<p>This removes the key and the saved copy from this device${n ? `, along with ${n} unsent ${n > 1 ? 'changes' : 'change'}` : ''}. Your projects stay on GitHub.</p>`, 'Sign out', async () => { await alerts.turnOff().catch(() => {}); store.signOut(); alertState = ''; problem = ''; history.replaceState(null, '', '#home'); draw(); }); },
   answer(b, p) { const a = p.asks.find(x => x.n == b.dataset.n), o = a.o[b.dataset.j]; saved('Decision saved: ' + o, store.command(p.id, { k: 'decide', q: a.n, t: o })); },
   other(b, p) { const a = p.asks.find(x => x.n == b.dataset.n); ask(a.q, area('Your answer'), 'Save decision', () => saved('Decision saved', store.command(p.id, { k: 'decide', q: a.n, t: store.oneLine(val('f-text')) }))); },
   approve(b) { change(b, 'approve'); },
@@ -283,6 +300,29 @@ const actions = {
   },
   traction(b, p) { ask('Record a sign of demand', area('What happened? For example, someone asked for a price.'), 'Save it', () => saved('Sign of demand saved', store.command(p.id, { k: 'traction', t: store.oneLine(val('f-text')) }))); },
   decide(b, p) { ask('Record a decision', area('What did you decide?'), 'Save decision', () => saved('Decision saved', store.command(p.id, { k: 'decide', t: store.oneLine(val('f-text')) }))); },
+  alertSetup() {
+    const repo = store.settings().repo;
+    ask('Set up alerts', `<p>Once, for all your devices. It’s easiest on your PC.</p><ol><li><button type="button" class="btn" data-a="alertSecret">Copy a new secret</button></li><li><a href="https://github.com/${esc(repo)}/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Open GitHub’s new secret page</a>. Name it <strong>PUSH_KEY</strong>, paste, and press Add secret.</li><li>Come back and press Done, wait a minute, then press Turn on alerts.</li></ol>`, 'Done', async () => {
+      try {
+        await store.checkAlerts(store.view().alerts.box);
+        waitingForKey = Date.now() + 18e4; polls = 0; schedule(); toast('Checking. Give it a minute.');
+      } catch { toast('Couldn’t reach GitHub. Try again.'); }
+    });
+  },
+  async alertSecret(b) {
+    try { await navigator.clipboard.writeText(alerts.newSecret()); b.textContent = 'Copied. Paste it on GitHub.'; }
+    catch { b.textContent = 'Couldn’t copy. Try in another browser.'; }
+  },
+  async alertOn() {
+    try { toast(await alerts.turnOn(store.view().alerts) ? 'Alerts are on. A test should arrive within a minute.' : 'Alerts weren’t allowed'); }
+    catch { toast('Couldn’t turn alerts on. Try again.'); }
+    checkAlertState();
+  },
+  async alertOff() {
+    try { await alerts.turnOff(); toast('Alerts are off on this device'); }
+    catch { toast('Couldn’t turn alerts off. Try again.'); }
+    checkAlertState();
+  },
   status(b, p) { const s = b.dataset.s; if (p.status !== s) saved(`${p.name} is now ${s}`, store.command(p.id, { k: 'status', t: s })); },
   next(b, p) { ask('Change the next step', area('What’s the one next thing to do?', p.next), 'Save step', () => saved('Next step saved', store.command(p.id, { k: 'next', t: store.oneLine(val('f-text')) }))); },
   log(b, p) {
@@ -317,7 +357,7 @@ document.addEventListener('submit', async e => {
   if (e.target.id !== 'signin') { const fn = done; fn(); $('#dlg').close(); return; }
   const button = e.target.querySelector('button');
   button.disabled = true; $('#signerr').textContent = '';
-  try { await store.signIn(val('f-repo'), val('f-key')); navigator.storage?.persist?.(); since = store.visit(); draw(); schedule(); }
+  try { await store.signIn(val('f-repo'), val('f-key')); navigator.storage?.persist?.(); since = store.visit(); draw(); schedule(); checkAlertState(); }
   catch (error) { $('#signerr').textContent = error.message; button.disabled = false; }
 });
 addEventListener('popstate', draw);
@@ -340,5 +380,8 @@ if (workers) {
   const reload = () => { if (stale && !$('#dlg').open && !$('#signin')) location.reload(); };
   if (workers.controller) workers.addEventListener('controllerchange', () => { stale = true; reload(); });
   $('#dlg').addEventListener('close', () => setTimeout(reload, 500));
+  // A tapped alert opens the page it is about.
+  workers.addEventListener('message', e => { if (/^#(home|costs|project-\d+)$/.test(e.data?.open)) { go(e.data.open); sync(); } });
+  workers.startMessages?.();
   workers.register('sw.js').then(r => setInterval(() => r.update().catch(() => {}), 36e5)).catch(() => {});
 }

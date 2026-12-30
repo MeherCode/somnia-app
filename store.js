@@ -89,6 +89,13 @@ function toApprovals(i) {
     return { box: i.number, cursor: d.cursor, recent: d.recent, items: d.items.filter(x => Number.isInteger(x.n) && /^[0-9a-f]{40}$/.test(x.sha)) };
   } catch { return null; }
 }
+// Where alerts are set up: the issue devices sign up on, and the public half of the sending key.
+function toAlerts(i) {
+  let key = null;
+  try { key = JSON.parse(i.body.match(/<!-- somnia:push (.*?) -->/)[1]).key; } catch { /* not set up yet */ }
+  return { box: i.number, key: /^[\w-]{80,100}$/.test(key) ? key : null };
+}
+
 // Names the exact version on screen, so nothing newer can slip in under this answer.
 export const answerChange = (box, k, { n, sha }, why = '') =>
   push({ type: 'comment', number: box, text: oneLine(`/${k} ${n} ${sha} ${why}`), effect: { k, pr: n, sha } });
@@ -143,12 +150,13 @@ function apply(p, { effect: e, at }) {
 export function view() {
   const { issues = [], at = 0 } = load('cache', {}), ops = queue().filter(o => !settled(o, issues));
   const projects = [], inbox = [];
-  let mail = null, approvals = null, outbox = [];
+  let mail = null, approvals = null, outbox = [], alerts = null;
   for (const i of issues) {
     const n = names(i);
     if (n.includes('approvals')) { approvals = toApprovals(i) || approvals; continue; }
     if (n.includes('outbox')) { if (i.state === 'open') outbox = toOutbox(i.body); continue; }
     if (n.includes('email')) { mail = toMail(i.body) || mail; continue; }
+    if (n.includes('push')) { if (i.state === 'open') alerts ||= toAlerts(i); continue; }
     if (n.includes('project') || ops.some(o => o.effect?.k === 'promote' && o.number === i.number)) projects.push(toProject(i));
     else if (n.includes('idea-inbox') && i.state === 'open') inbox.push({ id: String(i.number), name: i.title });
   }
@@ -165,13 +173,13 @@ export function view() {
       if (p) apply(p, o);
     }
   }
-  return { projects, inbox, mail, approvals, outbox, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
+  return { projects, inbox, mail, approvals, outbox, alerts, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
 }
 
 export async function refresh() {
   const { repo } = settings();
   const issues = (await pages(`/repos/${repo}/issues?state=all&sort=created&direction=asc`))
-    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email' || n === 'approvals' || n === 'outbox')).map(slim);
+    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email' || n === 'approvals' || n === 'outbox' || n === 'push')).map(slim);
   if (!settings()) return;
   save('cache', { issues, at: Date.now() });
   setQueue(queue().filter(o => !settled(o, issues)));
@@ -263,4 +271,22 @@ export async function signIn(repo, token) {
   await refresh();
 }
 export function newKey(token) { const s = settings(); return signIn(s.repo, token); }
-export function signOut() { for (const k of ['settings', 'cache', 'queue', 'numbers', 'visit']) save(k, null); }
+export function signOut() { for (const k of ['settings', 'cache', 'queue', 'numbers', 'visit', 'device']) save(k, null); }
+
+// ---- phone alerts ----
+const comment = (box, text) => call(`/repos/${settings().repo}/issues/${box}/comments`, { method: 'POST', data: { body: text } });
+// Asks the private repository to read the new secret and publish the matching public key.
+export const checkAlerts = box => comment(box, '/push check');
+export const device = () => load('device', null);
+export async function addDevice(box, subscription) {
+  const json = JSON.stringify(subscription).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const made = await comment(box, `<!-- somnia:device ${json} -->\nA device that gets SOMNIA's alerts.`);
+  save('device', { id: made.id, endpoint: subscription.endpoint });
+}
+export async function removeDevice() {
+  const d = device();
+  if (!d) return;
+  try { await call(`/repos/${settings().repo}/issues/comments/${d.id}`, { method: 'DELETE' }); }
+  catch (e) { if (e.status !== 404) throw e; }
+  save('device', null);
+}

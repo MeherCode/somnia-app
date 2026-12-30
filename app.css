@@ -76,7 +76,7 @@ a{color:var(--moon);text-underline-offset:3px}
 .about{display:grid;gap:20px}.about h3{font-size:17px;margin-bottom:6px}
 .foot{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center}
 .setup{max-width:620px;padding-block:20px 80px}.setup>h1{font-size:clamp(34px,7vw,52px);margin:12px 0}
-.setup ol{padding-inline-start:22px;display:grid;gap:12px;margin:24px 0}.setup form{display:grid;gap:16px}
+.setup ol{padding-inline-start:22px;display:grid;gap:12px;margin:24px 0}dialog ol{padding-inline-start:22px;display:grid;gap:12px;margin:0}.setup form{display:grid;gap:16px}
 .err{color:#ffc2b3;font-weight:600}
 .switch{position:sticky;top:0;z-index:4;background:var(--sky);padding-top:env(safe-area-inset-top);box-shadow:0 1px 0 var(--edge)}
 .switch~.sky{padding-top:12px}.switch .wrap{display:flex;align-items:center;gap:12px;padding-block:10px}

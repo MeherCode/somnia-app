@@ -10,6 +10,7 @@ stays in your browser on that device and is sent only to `api.github.com`.
 ## How it works
 
 - `store.js` reads the issues, and saves each change as a comment. Unsent changes wait on the device.
+- `alerts.js` turns phone and PC alerts on for a device. The private repository sends them.
 - `app.js` draws the screens. `sw.js` keeps the app's own files for offline use.
 - A workflow in the private repository turns the comments into totals and lists.
 
