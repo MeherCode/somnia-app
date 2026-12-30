@@ -77,6 +77,11 @@ function toMail(body) {
   } catch { return null; }
 }
 
+// Approved emails waiting for their send time.
+function toOutbox(body) {
+  try { return JSON.parse(body.match(/<!-- somnia:outbox (.*?) -->/)[1]).emails.map(({ company, project, at, hold }) => ({ company: String(company), project, at, hold: hold && String(hold) })); } catch { return []; }
+}
+
 // Changes waiting for the owner's OK, listed by a workflow in the private repository.
 function toApprovals(i) {
   try {
@@ -138,10 +143,11 @@ function apply(p, { effect: e, at }) {
 export function view() {
   const { issues = [], at = 0 } = load('cache', {}), ops = queue().filter(o => !settled(o, issues));
   const projects = [], inbox = [];
-  let mail = null, approvals = null;
+  let mail = null, approvals = null, outbox = [];
   for (const i of issues) {
     const n = names(i);
     if (n.includes('approvals')) { approvals = toApprovals(i) || approvals; continue; }
+    if (n.includes('outbox')) { if (i.state === 'open') outbox = toOutbox(i.body); continue; }
     if (n.includes('email')) { mail = toMail(i.body) || mail; continue; }
     if (n.includes('project') || ops.some(o => o.effect?.k === 'promote' && o.number === i.number)) projects.push(toProject(i));
     else if (n.includes('idea-inbox') && i.state === 'open') inbox.push({ id: String(i.number), name: i.title });
@@ -159,13 +165,13 @@ export function view() {
       if (p) apply(p, o);
     }
   }
-  return { projects, inbox, mail, approvals, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
+  return { projects, inbox, mail, approvals, outbox, at, waiting: ops.filter(o => o.state !== 'sent').length, failed: ops.find(o => o.state === 'failed') };
 }
 
 export async function refresh() {
   const { repo } = settings();
   const issues = (await pages(`/repos/${repo}/issues?state=all&sort=created&direction=asc`))
-    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email' || n === 'approvals')).map(slim);
+    .filter(i => !i.pull_request && names(i).some(n => n === 'project' || n === 'idea-inbox' || n === 'email' || n === 'approvals' || n === 'outbox')).map(slim);
   if (!settings()) return;
   save('cache', { issues, at: Date.now() });
   setQueue(queue().filter(o => !settled(o, issues)));

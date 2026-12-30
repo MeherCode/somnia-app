@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { mapPage, drawLines } from './map.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
@@ -22,12 +23,13 @@ function moon(status) {
   const lit = f && `<clipPath id="${id}"><path d="M0,-48A48,48 0 0 1 0,48A${k},48 0 0 ${f > .5 ? 1 : 0} 0,-48"/></clipPath><g clip-path="url(#${id})" ${status === 'paused' ? 'opacity=".6"' : ''}><rect x="-50" y="-50" width="100" height="100" fill="#f7efd9"/><g fill="#e2d5b4"><circle cx="20" cy="-20" r="11"/><circle cx="32" cy="12" r="7"/><circle cx="8" cy="24" r="9"/><circle cx="-22" cy="-6" r="13"/><circle cx="-12" cy="-32" r="6"/><circle cx="-24" cy="26" r="6"/></g></g>`;
   return `<svg viewBox="-54 -54 108 108" aria-hidden="true"><circle r="48" fill="#1b4350" stroke="#4d8590" stroke-width="1.5"/>${lit || ''}</svg>`;
 }
+const HILLS = '<svg class="hills" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#1f5a67" d="M0,70C150,10 270,30 400,62S680,96 820,48S1080,14 1200,56V120H0Z"/><path fill="#164552" d="M0,92C200,40 330,72 520,90S860,60 980,72S1130,96 1200,74V120H0Z"/><path fill="#0b2028" d="M0,108C220,84 420,116 640,104S1020,88 1200,106V120H0Z"/></svg>';
 const stars = `<svg class="stars" viewBox="0 0 1000 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="#f7efd9">${[[40, 60], [130, 190], [210, 40], [300, 130], [355, 30], [430, 90], [520, 28], [590, 170], [660, 60], [745, 24], [800, 140], [880, 70], [950, 170], [90, 120], [480, 200], [700, 215], [260, 220], [920, 24]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 3 ? 1.3 : 2.2}" opacity="${i % 2 ? .55 : .9}"/>`).join('')}</svg>
-<svg class="hills" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#1f5a67" d="M0,70C150,10 270,30 400,62S680,96 820,48S1080,14 1200,56V120H0Z"/><path fill="#164552" d="M0,92C200,40 330,72 520,90S860,60 980,72S1130,96 1200,74V120H0Z"/><path fill="#0b2028" d="M0,108C220,84 420,116 640,104S1020,88 1200,106V120H0Z"/></svg>`;
+${HILLS}`;
 
 const askCard = (p, a, from) => `<div class="ask">${from ? `<p class="from">${esc(p.name)}</p>` : ''}<h3>${esc(a.q)}</h3><div class="opts">${a.o.map((o, j) => `<button class="btn" data-a="answer" data-p="${esc(p.id)}" data-n="${+a.n}" data-j="${j}">${esc(o)}</button>`).join('')}<button class="btn other" data-a="other" data-p="${esc(p.id)}" data-n="${+a.n}">${a.o.length ? 'Something else' : 'Answer'}</button></div></div>`;
 const list = a => `<ul class="rows">${a.map(e => `<li class="plain">${inline(e.t)}<small>${day(e.at)}</small></li>`).join('')}</ul>`;
-const inline = s => esc(s).replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>').replace(/^_(.+)_$/, '<em>$1</em>');
+const inline = s => esc(s).replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>').replace(/(^|[\s(])(https:\/\/[^\s<&)]*[^\s<&).,:;])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">open link</a>').replace(/^_(.+)_$/, '<em>$1</em>');
 function markdown(text) {
   return text.split(/\n{2,}/).map(block => {
     const lines = block.split('\n').filter(Boolean);
@@ -44,7 +46,8 @@ function banner(v) {
 
 // Stays in view on a project page: the way back, and one tap to any other project.
 const order = v => [...v.projects].sort((a, b) => (a.status === 'stopped') - (b.status === 'stopped'));
-const switcher = (p, v) => `<nav class="switch" aria-label="Projects"><div class="wrap"><button class="btn go back" data-a="home"><svg viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2 2 8l6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>All projects</button><div class="chips">${order(v).map(x => `<button data-a="open" data-p="${esc(x.id)}" ${x.id === p?.id ? 'aria-current="page"' : ''}>${moon(x.status)}<span>${esc(x.name)}</span></button>`).join('')}</div></div></nav>`;
+const switcher = (p, v) => `<nav class="switch" aria-label="Projects"><div class="wrap"><button class="btn go back" data-a="home">${BACK}All projects</button><div class="chips">${order(v).map(x => `<button data-a="open" data-p="${esc(x.id)}" ${x.id === p?.id ? 'aria-current="page"' : ''}>${moon(x.status)}<span>${esc(x.name)}</span></button>`).join('')}</div></div></nav>`;
+const BACK = '<svg viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2 2 8l6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const freshness = '<p class="fresh soft small"><span class="at"></span><button class="linky" data-a="sync">Refresh now</button><button class="linky costs-link" data-a="costs">See all costs</button></p>';
 
 // ---- money ----
@@ -129,7 +132,7 @@ function home(v) {
     .filter(e => !newWork(items).slice(0, 5).some(w => w.at === e.at && w.t === e.t)).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
   const changes = v.approvals?.items || [];
   const asks = changes.filter(c => c.state === 'ready').map(changeCard).join('') + live.flatMap(p => p.asks.map(a => askCard(p, a, true))).join('') + items.map(p => dues(p, true)).join(''), costs = items.flatMap(p => p.costs);
-  return `<header class="sky">${stars}<div class="wrap"><div class="bar"><h1>SOMNIA</h1><button class="btn" data-a="new">Add project</button><button class="btn go" data-a="idea">Save an idea</button></div>
+  return `<header class="sky">${stars}<div class="wrap"><div class="bar"><h1>SOMNIA</h1><button class="btn" data-a="map" data-n="">Work map</button><button class="btn" data-a="new">Add project</button><button class="btn go" data-a="idea">Save an idea</button></div>
 <nav class="moons" aria-label="Projects">${items.map((p, i) => `<button data-a="open" data-p="${esc(p.id)}" style="--y:${Math.round((n > 1 ? (2 * i / (n - 1) - 1) ** 2 : 0) * 26)}px">${moon(p.status)}<span><b>${esc(p.name)}</b><small>${cap(p.status)}</small>${p.asks.length && p.status !== 'stopped' ? '<small class="flag">Needs you</small>' : ''}</span></button>`).join('') || '<p>Add your first project to put a moon in the sky.</p>'}</nav></div></header>
 <main class="wrap">${freshness}${banner(v)}${items.map(p => alertCard(p, true)).join('')}<div class="cols"><div class="stack">${whatsNew(v, items)}<section><h2>Waiting on you</h2>${asks || '<p class="soft">Nothing needs a decision right now.</p>'}${changes.filter(c => c.state !== 'ready').map(changeNote).join('')}</section>
 <section><h2>Next steps</h2><ul class="rows">${live.map(p => `<li><button class="row" data-a="open" data-p="${esc(p.id)}">${moon(p.status)}<span><strong>${esc(p.next || 'Set a next step')}</strong><span class="soft small">${esc(p.name)}</span></span></button></li>`).join('')}</ul></section>
@@ -166,11 +169,13 @@ ${iphone && !standalone ? '<p><strong>Install it first.</strong> In Safari, tap 
 <p class="small" style="margin-top:20px">The key is kept on this device and sent only to GitHub. You can delete it on GitHub at any time.</p></div></header>`;
 }
 
-let shown = '', lastChip;
+const wide = matchMedia('(min-width:860px)');
+const mapPath = () => { const h = decodeURIComponent(location.hash); return h === '#map' ? [] : h.startsWith('#map/') ? h.slice(5).split('/') : null; };
+let shown = '', lastChip, lastMap;
 function draw() {
   if (!store.settings()) { if (shown !== 'setup') { $('#app').innerHTML = setup(); shown = 'setup'; } return; }
   const v = store.view(), id = decodeURIComponent(location.hash).match(/^#project-([\w-]+)$/)?.[1];
-  const p = id && v.projects.find(x => x.id === store.resolve(id)), html = p ? detail(p, v) : location.hash === '#costs' ? costsPage(v) : home(v);
+  const p = id && v.projects.find(x => x.id === store.resolve(id)), map = mapPath(), html = map ? mapPage(v, map, { esc, inline, moon, markdown, cash, price, costState, back: BACK, wide: wide.matches, hills: HILLS }) : p ? detail(p, v) : location.hash === '#costs' ? costsPage(v) : home(v);
   if (html !== shown) {
     const row = () => $('.moons') || $('.chips'), scroll = row()?.scrollLeft, on = document.activeElement?.dataset;
     $('#app').innerHTML = shown = html;
@@ -181,6 +186,8 @@ function draw() {
     if (here && here.dataset.p !== lastChip) { const c = $('.chips'); c.scrollLeft = here.offsetLeft - c.offsetLeft - (c.clientWidth - here.offsetWidth) / 2; }
     lastChip = here?.dataset.p;
   }
+  if (map) { drawLines(lastMap !== location.hash); lastMap = location.hash; return; }
+  lastMap = '';
   // Kept out of the page text above, so a refresh with no news redraws nothing.
   $('.at').textContent = v.waiting ? 'Saving your changes' : v.at ? 'Updated ' + new Date(v.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'Loading';
 }
@@ -238,6 +245,12 @@ const actions = {
   home() { go('#home'); },
   open(b) { go('#project-' + b.dataset.p); },
   costs() { go('#costs'); },
+  map(b) {
+    const to = b.dataset.n ? '#map/' + b.dataset.n : '#map', now = mapPath();
+    // Opening a branch stays where you are. Diving into another part of the map moves there.
+    if (now?.length && b.dataset.n.split('/')[0] === now[0]) { history.replaceState(null, '', to); return draw(); }
+    if (now && document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches) document.startViewTransition(() => go(to)); else go(to);
+  },
   month(b) { $('#monthnote').textContent = b.getAttribute('aria-label'); },
   close() { $('#dlg').close(); },
   sync() { toast('Refreshing'); sync(true); },
@@ -308,6 +321,8 @@ document.addEventListener('submit', async e => {
   catch (error) { $('#signerr').textContent = error.message; button.disabled = false; }
 });
 addEventListener('popstate', draw);
+addEventListener('resize', () => mapPath() && draw());
+document.fonts?.ready.then(() => mapPath() && drawLines());
 addEventListener('hashchange', draw);
 addEventListener('online', () => sync());
 addEventListener('storage', draw);
